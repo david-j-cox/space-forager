@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Space Forager</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: #000;
+  color: #e0e0e0;
+  font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  width: 100vw;
+}
+
+#game-container {
+  position: relative;
+  width: 960px;
+  height: 640px;
+}
+
+canvas {
+  display: block;
+  border: 1px solid #333;
+  cursor: crosshair;
+}
+
+/* HUD overlay */
+#hud {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  display: none;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 16px;
+  background: rgba(0,0,0,0.6);
+  font-size: 14px;
+  pointer-events: none;
+  z-index: 10;
+}
+#hud .score { font-size: 20px; font-weight: bold; color: #0f0; }
+#hud .phase-label { color: #aaa; }
+#hud .timer { color: #ff0; }
+
+/* Screens overlay */
+.screen-overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background: rgba(0,0,0,0.92);
+  z-index: 20;
+  padding: 40px;
+  text-align: center;
+}
+.screen-overlay.active { display: flex; }
+
+.screen-overlay h1 {
+  font-size: 36px;
+  margin-bottom: 16px;
+  color: #00ccff;
+}
+.screen-overlay h2 {
+  font-size: 24px;
+  margin-bottom: 12px;
+  color: #ffcc00;
+}
+.screen-overlay p {
+  max-width: 600px;
+  line-height: 1.6;
+  margin-bottom: 12px;
+  font-size: 15px;
+}
+.screen-overlay ul {
+  text-align: left;
+  max-width: 500px;
+  margin-bottom: 16px;
+  line-height: 1.8;
+}
+
+.btn {
+  margin-top: 16px;
+  padding: 12px 36px;
+  font-size: 18px;
+  border: 2px solid #00ccff;
+  background: transparent;
+  color: #00ccff;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.btn:hover {
+  background: #00ccff;
+  color: #000;
+}
+
+/* Narrative overlay */
+#narrative-overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background: rgba(0,0,20,0.95);
+  z-index: 15;
+  padding: 40px;
+  text-align: center;
+}
+#narrative-overlay.active { display: flex; }
+#narrative-overlay h2 { color: #ffcc00; font-size: 28px; margin-bottom: 20px; }
+#narrative-overlay p { color: #ccc; font-size: 18px; max-width: 500px; line-height: 1.6; }
+
+/* Feedback floaters */
+.floater {
+  position: absolute;
+  pointer-events: none;
+  font-weight: bold;
+  font-size: 18px;
+  z-index: 12;
+  animation: floatUp 1s ease-out forwards;
+}
+@keyframes floatUp {
+  0%   { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-40px); }
+}
+
+/* Tooltip for zone info */
+#zone-tooltip {
+  position: absolute;
+  display: none;
+  background: rgba(0,0,0,0.85);
+  border: 1px solid #555;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #ddd;
+  pointer-events: none;
+  z-index: 11;
+  white-space: nowrap;
+}
+</style>
+</head>
+<body>
+
+<div id="game-container">
+  <canvas id="canvas" width="960" height="640"></canvas>
+
+  <!-- HUD -->
+  <div id="hud">
+    <span class="score">Credits: <span id="score-val">0</span></span>
+    <span class="phase-label" id="phase-label">Baseline</span>
+    <span class="timer" id="timer-val">3:00</span>
+  </div>
+
+  <!-- Zone tooltip -->
+  <div id="zone-tooltip"></div>
+
+  <!-- Start screen -->
+  <div class="screen-overlay active" id="start-screen">
+    <h1>SPACE FORAGER</h1>
+    <p>Welcome, pilot! You will explore asteroid zones and mine resources for credits.</p>
+    <ul>
+      <li><strong>Click a zone</strong> to fly your ship there.</li>
+      <li><strong>Click asteroids</strong> within a zone to mine them for credits.</li>
+      <li>Each zone has different rewards, risks, and timing.</li>
+      <li>Try to earn as many credits as possible!</li>
+      <li>The mission has several sectors — you will be transported automatically.</li>
+    </ul>
+    <p style="font-size:13px;color:#888;">This task takes approximately 10–15 minutes. Your data will be recorded anonymously for research purposes. By clicking Start, you consent to participate.</p>
+    <button class="btn" id="btn-start">Start Mission</button>
+  </div>
+
+  <!-- End screen -->
+  <div class="screen-overlay" id="end-screen">
+    <h1>MISSION COMPLETE</h1>
+    <h2>Final Score: <span id="final-score">0</span> credits</h2>
+    <p id="upload-status">Uploading data...</p>
+    <button class="btn" id="btn-finish" style="display:none;">Complete Study</button>
+  </div>
+
+  <!-- Narrative overlay -->
+  <div id="narrative-overlay">
+    <h2 id="narrative-title">Hyperspace Jump</h2>
+    <p id="narrative-text"></p>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+// ============================================================
+// Space Forager — Game Engine
+// ============================================================
+(function() {
+  'use strict';
+
+  // --- DOM refs ---
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const hud = document.getElementById('hud');
+  const scoreVal = document.getElementById('score-val');
+  const phaseLabel = document.getElementById('phase-label');
+  const timerVal = document.getElementById('timer-val');
+  const startScreen = document.getElementById('start-screen');
+  const endScreen = document.getElementById('end-screen');
+  const finalScoreEl = document.getElementById('final-score');
+  const uploadStatus = document.getElementById('upload-status');
+  const btnStart = document.getElementById('btn-start');
+  const btnFinish = document.getElementById('btn-finish');
+  const narrativeOverlay = document.getElementById('narrative-overlay');
+  const narrativeTitle = document.getElementById('narrative-title');
+  const narrativeText = document.getElementById('narrative-text');
+  const zoneTooltip = document.getElementById('zone-tooltip');
+
+  // --- State ---
+  let participantId = '';
+  let prolificPid = '';
+  let studyId = '';
+  let sessionId = '';
+
+  let gameRunning = false;
+  let gameStartTime = 0;
+  let score = 0;
+  let currentPhaseIndex = -1;
+  let phaseStartTime = 0;
+  let phaseElapsed = 0;
+
+  // Ship state
+  let ship = { x: 480, y: 320, targetX: 480, targetY: 320, traveling: false, travelStart: 0, travelDur: 0, fromX: 0, fromY: 0 };
+  let currentZone = null; // 'A','B','C','D' or null
+
+  // Asteroids: keyed by zone letter
+  let asteroids = {};
+  let lastMineTime = 0;
+
+  // Delayed rewards queue
+  let pendingRewards = [];
+
+  // Stars background
+  let stars = [];
+
+  // Event log
+  let eventLog = [];
+
+  // Zone time tracking
+  let zoneEntryTime = {};  // per phase
+  let zoneTimeAccum = {};  // zone -> total seconds in current phase
+
+  // Animation
+  let lastFrameTime = 0;
+
+  // Floater elements for visual feedback
+  let floaters = [];
+
+  // --- Utility ---
+  function uuid() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
+  }
+
+  function getUrlParam(name) {
+    const params = new URLSearchParams(window.location.search);
+    return params.get(name) || '';
+  }
+
+  function gameTime() {
+    return (performance.now() - gameStartTime) / 1000;
+  }
+
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * Math.max(0, Math.min(1, t));
+  }
+
+  function dist(x1, y1, x2, y2) {
+    return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+  }
+
+  // --- Init ---
+  function init() {
+    participantId = uuid();
+    prolificPid = getUrlParam(CONFIG.prolific.pidParam);
+    studyId = getUrlParam(CONFIG.prolific.studyParam);
+    sessionId = getUrlParam(CONFIG.prolific.sessionParam);
+
+    // Generate stars
+    stars = [];
+    for (let i = 0; i < CONFIG.game.starCount; i++) {
+      stars.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: Math.random() * 1.5 + 0.3,
+        brightness: Math.random() * 0.6 + 0.4,
+        twinkleSpeed: Math.random() * 2 + 1,
+      });
+    }
+
+    // Bind events
+    btnStart.addEventListener('click', startGame);
+    btnFinish.addEventListener('click', finishStudy);
+    canvas.addEventListener('click', onCanvasClick);
+    canvas.addEventListener('mousemove', onCanvasMouseMove);
+
+    // Start render loop (for start screen background)
+    requestAnimationFrame(renderLoop);
+  }
+
+  // --- Start game ---
+  function startGame() {
+    startScreen.classList.remove('active');
+    hud.style.display = 'flex';
+    gameRunning = true;
+    gameStartTime = performance.now();
+    score = 0;
+    currentPhaseIndex = -1;
+    eventLog = [];
+    advancePhase();
+  }
+
+  // --- Phase management ---
+  function advancePhase() {
+    // Finalize zone time for previous phase
+    if (currentZone && currentPhaseIndex >= 0) {
+      const now = gameTime();
+      zoneTimeAccum[currentZone] = (zoneTimeAccum[currentZone] || 0) + (now - (zoneEntryTime[currentZone] || now));
+    }
+    // Log zone times for completed phase
+    if (currentPhaseIndex >= 0) {
+      logPhaseSummary();
+    }
+
+    currentPhaseIndex++;
+    if (currentPhaseIndex >= CONFIG.phases.length) {
+      endGame();
+      return;
+    }
+
+    const phase = CONFIG.phases[currentPhaseIndex];
+
+    // Loss phase endowment
+    if (phase.id === 'loss') {
+      score += CONFIG.game.endowmentForLossPhase;
+      updateScore();
+    }
+
+    // Reset zone time tracking
+    zoneEntryTime = {};
+    zoneTimeAccum = { A: 0, B: 0, C: 0, D: 0 };
+
+    // Generate asteroids for each zone
+    generateAsteroids();
+
+    // Clear pending rewards from previous phase
+    pendingRewards = [];
+
+    // Show narrative
+    showNarrative(phase.narrative, phase.label, function() {
+      phaseStartTime = gameTime();
+      phaseLabel.textContent = phase.label;
+      logEvent('phase_change', null, 0, 'none', 0);
+    });
+  }
+
+  function showNarrative(text, title, callback) {
+    narrativeTitle.textContent = title || 'Hyperspace Jump';
+    narrativeText.textContent = text;
+    narrativeOverlay.classList.add('active');
+
+    // Hyperspace jump animation plays for 2.5s
+    setTimeout(function() {
+      narrativeOverlay.classList.remove('active');
+      if (callback) callback();
+    }, 2500);
+  }
+
+  function getCurrentPhase() {
+    if (currentPhaseIndex < 0 || currentPhaseIndex >= CONFIG.phases.length) return null;
+    return CONFIG.phases[currentPhaseIndex];
+  }
+
+  function getZoneProps(zoneLetter) {
+    const phase = getCurrentPhase();
+    if (!phase) return null;
+    return phase.zones[zoneLetter];
+  }
+
+  // --- Asteroids ---
+  function generateAsteroids() {
+    asteroids = {};
+    const letters = ['A', 'B', 'C', 'D'];
+    for (const letter of letters) {
+      const layout = CONFIG.zoneLayout[letter];
+      asteroids[letter] = [];
+      for (let i = 0; i < CONFIG.game.asteroidCount; i++) {
+        asteroids[letter].push(createAsteroid(letter, i));
+      }
+    }
+  }
+
+  function createAsteroid(zone, index) {
+    const layout = CONFIG.zoneLayout[zone];
+    const halfW = layout.w / 2 - 30;
+    const halfH = layout.h / 2 - 30;
+    return {
+      x: layout.x + (Math.random() * 2 - 1) * halfW,
+      y: layout.y + (Math.random() * 2 - 1) * halfH,
+      r: 10 + Math.random() * 8,
+      alive: true,
+      respawnAt: 0,
+      rotation: Math.random() * Math.PI * 2,
+      vertices: generateAsteroidShape(),
+    };
+  }
+
+  function generateAsteroidShape() {
+    const pts = [];
+    const n = 7 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) {
+      const angle = (i / n) * Math.PI * 2;
+      const r = 0.7 + Math.random() * 0.3;
+      pts.push({ angle, r });
+    }
+    return pts;
+  }
+
+  // --- Logging ---
+  function logEvent(event, zone, rewardMag, outcome, outcomeAmount) {
+    const phase = getCurrentPhase();
+    const zoneProps = zone ? getZoneProps(zone) : null;
+    const entry = {
+      participantId: participantId,
+      prolificPid: prolificPid,
+      event: event,
+      phase: phase ? phase.id : 'none',
+      zone: zone || 'none',
+      timestamp: Date.now(),
+      gameTime: parseFloat(gameTime().toFixed(2)),
+      rewardMagnitude: zoneProps ? zoneProps.reward : 0,
+      rewardDelay: zoneProps ? zoneProps.delay : 0,
+      rewardProbability: zoneProps ? zoneProps.probability : 0,
+      hazardRate: zoneProps ? zoneProps.hazard : 0,
+      outcome: outcome || 'none',
+      outcomeAmount: outcomeAmount || 0,
+      score: score,
+      shipX: Math.round(ship.x),
+      shipY: Math.round(ship.y),
+    };
+    eventLog.push(entry);
+  }
+
+  function logPhaseSummary() {
+    const phase = getCurrentPhase();
+    if (!phase) return;
+    const summary = {
+      participantId: participantId,
+      event: 'phase_summary',
+      phase: phase.id,
+      timestamp: Date.now(),
+      gameTime: parseFloat(gameTime().toFixed(2)),
+      zoneTime: { ...zoneTimeAccum },
+      score: score,
+    };
+    eventLog.push(summary);
+  }
+
+  // --- Score ---
+  function updateScore() {
+    scoreVal.textContent = score;
+  }
+
+  function addFloater(x, y, text, color) {
+    const el = document.createElement('div');
+    el.className = 'floater';
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    el.style.color = color;
+    el.textContent = text;
+    document.getElementById('game-container').appendChild(el);
+    setTimeout(() => el.remove(), 1000);
+  }
+
+  // --- Input ---
+  function onCanvasClick(e) {
+    if (!gameRunning) return;
+    if (narrativeOverlay.classList.contains('active')) return;
+    if (ship.traveling) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    // Check if clicking an asteroid in current zone
+    if (currentZone) {
+      const asts = asteroids[currentZone];
+      for (const ast of asts) {
+        if (ast.alive && dist(mx, my, ast.x, ast.y) < ast.r + 5) {
+          mineAsteroid(ast, currentZone, mx, my);
+          return;
+        }
+      }
+    }
+
+    // Check if clicking a zone to travel
+    const letters = ['A', 'B', 'C', 'D'];
+    for (const letter of letters) {
+      const layout = CONFIG.zoneLayout[letter];
+      const halfW = layout.w / 2;
+      const halfH = layout.h / 2;
+      if (mx >= layout.x - halfW && mx <= layout.x + halfW &&
+          my >= layout.y - halfH && my <= layout.y + halfH) {
+        if (letter !== currentZone) {
+          travelToZone(letter);
+        }
+        return;
+      }
+    }
+  }
+
+  function onCanvasMouseMove(e) {
+    if (!gameRunning) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    // Show zone tooltip on hover
+    const letters = ['A', 'B', 'C', 'D'];
+    let hoveredZone = null;
+    for (const letter of letters) {
+      const layout = CONFIG.zoneLayout[letter];
+      const halfW = layout.w / 2;
+      const halfH = layout.h / 2;
+      if (mx >= layout.x - halfW && mx <= layout.x + halfW &&
+          my >= layout.y - halfH && my <= layout.y + halfH) {
+        hoveredZone = letter;
+        break;
+      }
+    }
+
+    if (hoveredZone) {
+      const props = getZoneProps(hoveredZone);
+      const color = CONFIG.zoneColors[hoveredZone];
+      if (props) {
+        let html = '<strong style="color:' + color.border + '">' + color.name + '</strong><br>';
+        const phase = getCurrentPhase();
+        if (phase && phase.id === 'loss') {
+          html += 'Loss risk: ' + Math.round(props.hazard * 100) + '%<br>';
+          html += 'Loss amount: ' + Math.abs(props.reward) + '<br>';
+        } else {
+          html += 'Reward: ' + props.reward + ' credits<br>';
+          if (props.delay > 0) html += 'Delay: ' + props.delay + 's<br>';
+          if (props.probability < 1) html += 'Chance: ' + Math.round(props.probability * 100) + '%<br>';
+          if (props.hazard > 0) html += 'Hazard: ' + Math.round(props.hazard * 100) + '%<br>';
+        }
+        zoneTooltip.innerHTML = html;
+        zoneTooltip.style.display = 'block';
+        zoneTooltip.style.left = (mx + 15) + 'px';
+        zoneTooltip.style.top = (my + 15) + 'px';
+      }
+    } else {
+      zoneTooltip.style.display = 'none';
+    }
+  }
+
+  // --- Zone travel ---
+  function travelToZone(zone) {
+    const now = gameTime();
+
+    // Log exit from current zone
+    if (currentZone) {
+      zoneTimeAccum[currentZone] = (zoneTimeAccum[currentZone] || 0) + (now - (zoneEntryTime[currentZone] || now));
+    }
+
+    const layout = CONFIG.zoneLayout[zone];
+    ship.fromX = ship.x;
+    ship.fromY = ship.y;
+    ship.targetX = layout.x;
+    ship.targetY = layout.y;
+    ship.traveling = true;
+    ship.travelStart = now;
+    ship.travelDur = CONFIG.game.travelDuration;
+
+    logEvent('zone_switch', zone, 0, 'none', 0);
+
+    // After travel completes, set current zone
+    setTimeout(function() {
+      ship.traveling = false;
+      ship.x = ship.targetX;
+      ship.y = ship.targetY;
+      currentZone = zone;
+      zoneEntryTime[zone] = gameTime();
+    }, CONFIG.game.travelDuration * 1000);
+  }
+
+  // --- Mining ---
+  function mineAsteroid(ast, zone, mx, my) {
+    const now = gameTime();
+    if (now - lastMineTime < CONFIG.game.miningCooldown) return;
+    lastMineTime = now;
+
+    const props = getZoneProps(zone);
+    if (!props) return;
+
+    ast.alive = false;
+    ast.respawnAt = now + CONFIG.game.asteroidRespawnTime;
+
+    const phase = getCurrentPhase();
+
+    // Check hazard first
+    if (props.hazard > 0 && Math.random() < props.hazard) {
+      const lossAmt = Math.abs(props.reward);
+      score -= lossAmt;
+      updateScore();
+      addFloater(mx, my, '-' + lossAmt, '#ff4444');
+      logEvent('hazard', zone, props.reward, 'loss', lossAmt);
+      return;
+    }
+
+    // Check probability
+    if (Math.random() > props.probability) {
+      addFloater(mx, my, 'Miss!', '#888');
+      logEvent('harvest', zone, props.reward, 'nothing', 0);
+      return;
+    }
+
+    // Reward (with possible delay)
+    const rewardAmt = Math.abs(props.reward);
+    const isLossPhase = phase && phase.id === 'loss';
+
+    if (props.delay > 0) {
+      // Delayed reward
+      addFloater(mx, my, (isLossPhase ? '-' : '+') + rewardAmt + ' (' + props.delay + 's)', isLossPhase ? '#ff8800' : '#ffcc00');
+      pendingRewards.push({
+        deliverAt: now + props.delay,
+        amount: isLossPhase ? -rewardAmt : rewardAmt,
+        zone: zone,
+      });
+      logEvent('harvest', zone, props.reward, 'pending', isLossPhase ? -rewardAmt : rewardAmt);
+    } else {
+      // Immediate reward
+      if (isLossPhase) {
+        score -= rewardAmt;
+        addFloater(mx, my, '-' + rewardAmt, '#ff4444');
+        logEvent('harvest', zone, props.reward, 'loss', rewardAmt);
+      } else {
+        score += rewardAmt;
+        addFloater(mx, my, '+' + rewardAmt, '#44ff44');
+        logEvent('harvest', zone, props.reward, 'gain', rewardAmt);
+      }
+      updateScore();
+    }
+  }
+
+  // --- Render loop ---
+  function renderLoop(ts) {
+    const dt = lastFrameTime ? (ts - lastFrameTime) / 1000 : 0.016;
+    lastFrameTime = ts;
+
+    // Update game state
+    if (gameRunning && !narrativeOverlay.classList.contains('active')) {
+      update(dt);
+    }
+
+    // Draw
+    draw(ts);
+
+    requestAnimationFrame(renderLoop);
+  }
+
+  function update(dt) {
+    const now = gameTime();
+
+    // Check phase timer
+    const phase = getCurrentPhase();
+    if (phase) {
+      phaseElapsed = now - phaseStartTime;
+      const remaining = phase.duration - phaseElapsed;
+      timerVal.textContent = formatTime(Math.max(0, remaining));
+
+      if (remaining <= 0) {
+        advancePhase();
+        return;
+      }
+    }
+
+    // Ship travel interpolation
+    if (ship.traveling) {
+      const t = (now - ship.travelStart) / ship.travelDur;
+      ship.x = lerp(ship.fromX, ship.targetX, t);
+      ship.y = lerp(ship.fromY, ship.targetY, t);
+    }
+
+    // Deliver pending rewards
+    for (let i = pendingRewards.length - 1; i >= 0; i--) {
+      if (now >= pendingRewards[i].deliverAt) {
+        const pr = pendingRewards[i];
+        score += pr.amount;
+        updateScore();
+        const color = pr.amount >= 0 ? '#44ff44' : '#ff4444';
+        const sign = pr.amount >= 0 ? '+' : '';
+        // Show floater at ship position
+        addFloater(ship.x, ship.y - 20, sign + pr.amount + ' (delivered)', color);
+        logEvent('reward_delivered', pr.zone, pr.amount, pr.amount >= 0 ? 'gain' : 'loss', Math.abs(pr.amount));
+        pendingRewards.splice(i, 1);
+      }
+    }
+
+    // Respawn asteroids
+    const letters = ['A', 'B', 'C', 'D'];
+    for (const letter of letters) {
+      const asts = asteroids[letter];
+      if (!asts) continue;
+      for (const ast of asts) {
+        if (!ast.alive && now >= ast.respawnAt) {
+          ast.alive = true;
+        }
+      }
+    }
+  }
+
+  // --- Drawing ---
+  function draw(ts) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Background
+    ctx.fillStyle = '#080812';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Stars
+    drawStars(ts);
+
+    // Zones
+    if (gameRunning) {
+      drawZones();
+      drawAsteroids();
+      drawShip(ts);
+      drawPendingRewardIndicators();
+    }
+  }
+
+  function drawStars(ts) {
+    const t = ts / 1000;
+    for (const star of stars) {
+      const b = star.brightness * (0.7 + 0.3 * Math.sin(t * star.twinkleSpeed));
+      ctx.fillStyle = 'rgba(255,255,255,' + b + ')';
+      ctx.beginPath();
+      ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawZones() {
+    const letters = ['A', 'B', 'C', 'D'];
+    for (const letter of letters) {
+      const layout = CONFIG.zoneLayout[letter];
+      const color = CONFIG.zoneColors[letter];
+      const halfW = layout.w / 2;
+      const halfH = layout.h / 2;
+
+      // Zone background
+      ctx.fillStyle = color.fill;
+      ctx.fillRect(layout.x - halfW, layout.y - halfH, layout.w, layout.h);
+
+      // Zone border
+      ctx.strokeStyle = letter === currentZone ? color.border : 'rgba(255,255,255,0.15)';
+      ctx.lineWidth = letter === currentZone ? 2 : 1;
+      ctx.strokeRect(layout.x - halfW, layout.y - halfH, layout.w, layout.h);
+
+      // Zone label
+      ctx.fillStyle = color.border;
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(color.name, layout.x, layout.y - halfH + 16);
+
+      // Zone info
+      const props = getZoneProps(letter);
+      if (props) {
+        ctx.font = '11px sans-serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        const phase = getCurrentPhase();
+        let infoText = '';
+        if (phase && phase.id === 'loss') {
+          infoText = 'Loss: ' + Math.abs(props.reward) + ' | Risk: ' + Math.round(props.hazard * 100) + '%';
+        } else {
+          infoText = props.reward + 'cr';
+          if (props.delay > 0) infoText += ' | ' + props.delay + 's delay';
+          if (props.probability < 1) infoText += ' | ' + Math.round(props.probability * 100) + '%';
+          if (props.hazard > 0) infoText += ' | ' + Math.round(props.hazard * 100) + '% hazard';
+        }
+        ctx.fillText(infoText, layout.x, layout.y - halfH + 30);
+      }
+    }
+  }
+
+  function drawAsteroids() {
+    const letters = ['A', 'B', 'C', 'D'];
+    for (const letter of letters) {
+      const asts = asteroids[letter];
+      if (!asts) continue;
+      const color = CONFIG.zoneColors[letter];
+      for (const ast of asts) {
+        if (!ast.alive) continue;
+
+        ctx.save();
+        ctx.translate(ast.x, ast.y);
+        ctx.rotate(ast.rotation);
+
+        ctx.beginPath();
+        for (let i = 0; i < ast.vertices.length; i++) {
+          const v = ast.vertices[i];
+          const px = Math.cos(v.angle) * v.r * ast.r;
+          const py = Math.sin(v.angle) * v.r * ast.r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+
+        ctx.fillStyle = 'rgba(150,140,130,0.6)';
+        ctx.fill();
+        ctx.strokeStyle = color.border;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawShip(ts) {
+    const t = ts / 1000;
+    ctx.save();
+    ctx.translate(ship.x, ship.y);
+
+    // Ship body (triangle)
+    ctx.beginPath();
+    ctx.moveTo(0, -12);
+    ctx.lineTo(-8, 10);
+    ctx.lineTo(8, 10);
+    ctx.closePath();
+    ctx.fillStyle = '#00ccff';
+    ctx.fill();
+    ctx.strokeStyle = '#88eeff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Engine glow
+    if (ship.traveling) {
+      const glowSize = 4 + Math.sin(t * 15) * 2;
+      ctx.beginPath();
+      ctx.arc(0, 14, glowSize, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,150,0,0.7)';
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawPendingRewardIndicators() {
+    if (pendingRewards.length === 0) return;
+    const now = gameTime();
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'left';
+    let y = canvas.height - 20;
+    for (let i = Math.max(0, pendingRewards.length - 5); i < pendingRewards.length; i++) {
+      const pr = pendingRewards[i];
+      const remaining = Math.max(0, pr.deliverAt - now).toFixed(1);
+      const sign = pr.amount >= 0 ? '+' : '';
+      ctx.fillStyle = pr.amount >= 0 ? 'rgba(255,255,0,0.6)' : 'rgba(255,100,0,0.6)';
+      ctx.fillText('Pending: ' + sign + pr.amount + ' in ' + remaining + 's', 10, y);
+      y -= 16;
+    }
+  }
+
+  // --- End game ---
+  function endGame() {
+    // Finalize last phase zone time
+    if (currentZone) {
+      const now = gameTime();
+      zoneTimeAccum[currentZone] = (zoneTimeAccum[currentZone] || 0) + (now - (zoneEntryTime[currentZone] || now));
+    }
+    logPhaseSummary();
+
+    gameRunning = false;
+    hud.style.display = 'none';
+    finalScoreEl.textContent = score;
+    endScreen.classList.add('active');
+
+    // Build final data
+    const data = {
+      participantId: participantId,
+      prolificPid: prolificPid,
+      studyId: studyId,
+      sessionId: sessionId,
+      startTime: new Date(gameStartTime).toISOString(),
+      endTime: new Date().toISOString(),
+      totalDuration: gameTime(),
+      finalScore: score,
+      events: eventLog,
+      config: CONFIG.phases, // include phase config for reference
+    };
+
+    uploadToOSF(data);
+  }
+
+  // --- OSF Upload ---
+  function uploadToOSF(data) {
+    const token = CONFIG.osf.token;
+    const nodeId = CONFIG.osf.nodeId;
+
+    if (!token || !nodeId) {
+      uploadStatus.textContent = 'Data saved locally (no OSF credentials configured).';
+      downloadDataLocally(data);
+      btnFinish.style.display = 'inline-block';
+      return;
+    }
+
+    const filename = 'participant_' + participantId + '_' + Date.now() + '.json';
+    const uploadUrl = CONFIG.osf.uploadUrl.replace('{nodeId}', nodeId) + '?kind=file&name=' + encodeURIComponent(filename);
+
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+
+    fetch(uploadUrl, {
+      method: 'PUT',
+      headers: {
+        'Authorization': 'Bearer ' + token,
+        'Content-Type': 'application/json',
+      },
+      body: blob,
+    })
+    .then(function(resp) {
+      if (resp.ok || resp.status === 201) {
+        uploadStatus.textContent = 'Data uploaded successfully!';
+      } else {
+        uploadStatus.textContent = 'Upload failed (status ' + resp.status + '). Data saved locally.';
+        downloadDataLocally(data);
+      }
+      btnFinish.style.display = 'inline-block';
+    })
+    .catch(function(err) {
+      uploadStatus.textContent = 'Upload error. Data saved locally.';
+      downloadDataLocally(data);
+      btnFinish.style.display = 'inline-block';
+    });
+  }
+
+  function downloadDataLocally(data) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'participant_' + participantId + '_' + Date.now() + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  // --- Prolific redirect ---
+  function finishStudy() {
+    if (prolificPid && CONFIG.prolific.completionUrl) {
+      window.location.href = CONFIG.prolific.completionUrl;
+    } else {
+      endScreen.querySelector('h1').textContent = 'Thank you!';
+      uploadStatus.textContent = 'You may now close this window.';
+      btnFinish.style.display = 'none';
+    }
+  }
+
+  // --- Boot ---
+  init();
+
+})();
+</script>
+</body>
+</html>
