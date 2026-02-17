@@ -40,6 +40,8 @@ const CONFIG = {
     miningCooldown: 0.4,        // seconds between successive clicks in a zone
     starCount: 200,             // background star particles
     endowmentForLossPhase: 500, // points given at start of loss phase
+    travelCost: 0,              // points deducted when switching zones
+    phaseOrder: 'sequential',   // 'sequential', 'random', or 'latin_square'
   },
 
   // ----------------------------------------------------------
@@ -104,6 +106,98 @@ const CONFIG = {
         B: { reward: -8,  delay: 3,   probability: 0.5,  hazard: 0.5  },
         C: { reward: -15, delay: 6,   probability: 0.25, hazard: 0.7  },
         D: { reward: -5,  delay: 1,   probability: 0.75, hazard: 0.4  },
+      },
+    },
+    // ----------------------------------------------------------
+    // Matching Law — Concurrent VI schedules
+    // ----------------------------------------------------------
+    {
+      id: 'matching',
+      label: 'Resource Survey',
+      duration: 180,
+      narrative: 'Hyperspace jump! Entering variable-yield mining sector...',
+      zones: {
+        A: { reward: 10, delay: 0, probability: 1.0, hazard: 0.0,
+             schedule: { type: 'VI', value: 3 } },
+        B: { reward: 10, delay: 0, probability: 1.0, hazard: 0.0,
+             schedule: { type: 'VI', value: 6 } },
+        C: { reward: 10, delay: 0, probability: 1.0, hazard: 0.0,
+             schedule: { type: 'VI', value: 12 } },
+        D: { reward: 10, delay: 0, probability: 1.0, hazard: 0.0,
+             schedule: { type: 'VI', value: 24 } },
+      },
+    },
+    // ----------------------------------------------------------
+    // Matching Law + Depletion — VI schedules with patch depletion
+    // ----------------------------------------------------------
+    {
+      id: 'matching_depletion',
+      label: 'Depleting Fields',
+      duration: 180,
+      narrative: 'Hyperspace jump! Entering resource-scarce sector — fields deplete with mining!',
+      zones: {
+        A: { reward: 10, delay: 0, probability: 1.0, hazard: 0.0,
+             schedule: { type: 'VI', value: 3 },
+             depletion: { rate: 0.08, recovery: 0.03, floor: 0.1 } },
+        B: { reward: 10, delay: 0, probability: 1.0, hazard: 0.0,
+             schedule: { type: 'VI', value: 6 },
+             depletion: { rate: 0.08, recovery: 0.03, floor: 0.1 } },
+        C: { reward: 10, delay: 0, probability: 1.0, hazard: 0.0,
+             schedule: { type: 'VI', value: 12 },
+             depletion: { rate: 0.08, recovery: 0.03, floor: 0.1 } },
+        D: { reward: 10, delay: 0, probability: 1.0, hazard: 0.0,
+             schedule: { type: 'VI', value: 24 },
+             depletion: { rate: 0.08, recovery: 0.03, floor: 0.1 } },
+      },
+    },
+    // ----------------------------------------------------------
+    // Adaptive Delay — Bisection titration for delay discounting
+    // ----------------------------------------------------------
+    {
+      id: 'adaptive_delay',
+      label: 'Temporal Calibration',
+      duration: 240,
+      narrative: 'Hyperspace jump! Entering calibration sector — your timing preferences are being measured...',
+      adaptive: {
+        referenceZone: 'A',
+        adjustableZone: 'B',
+        adjustParameter: 'reward',
+        startValue: 50,
+        minValue: 1,
+        maxValue: 100,
+        stepRule: 'bisection',
+        trialsPerStep: 6,
+      },
+      zones: {
+        A: { reward: 50,  delay: 0,  probability: 1.0, hazard: 0.0 },
+        B: { reward: 100, delay: 10, probability: 1.0, hazard: 0.0 },
+        C: { reward: 10,  delay: 0,  probability: 1.0, hazard: 0.0 },
+        D: { reward: 10,  delay: 0,  probability: 1.0, hazard: 0.0 },
+      },
+    },
+    // ----------------------------------------------------------
+    // Adaptive Probability — Bisection titration for probability discounting
+    // ----------------------------------------------------------
+    {
+      id: 'adaptive_probability',
+      label: 'Risk Calibration',
+      duration: 240,
+      narrative: 'Hyperspace jump! Entering calibration sector — your risk preferences are being measured...',
+      adaptive: {
+        referenceZone: 'A',
+        adjustableZone: 'B',
+        adjustParameter: 'reward',
+        startValue: 50,
+        minValue: 1,
+        maxValue: 100,
+        stepRule: 'bisection',
+        trialsPerStep: 6,
+      },
+      zones: {
+        A: { reward: 50,  delay: 0, probability: 1.0,  hazard: 0.0 },
+        B: { reward: 100, delay: 0, probability: 0.25, hazard: 0.0 },
+        C: { reward: 10,  delay: 0, probability: 1.0,  hazard: 0.0 },
+        D: { reward: 10,  delay: 0, probability: 1.0,  hazard: 0.0 },
       },
     },
   ],

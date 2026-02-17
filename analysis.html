@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Space Forager — Analysis Dashboard</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0a1a;
+  color: #e0e0e0;
+  font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  min-height: 100vh;
+  padding: 20px;
+}
+h1 { color: #00ccff; margin-bottom: 8px; }
+h2 { color: #ffcc00; margin-bottom: 12px; font-size: 20px; }
+h3 { color: #aaa; margin-bottom: 8px; font-size: 16px; }
+.header { text-align: center; margin-bottom: 20px; }
+.header p { color: #888; font-size: 14px; }
+
+/* Drop zone */
+#drop-zone {
+  border: 2px dashed #555;
+  border-radius: 8px;
+  padding: 40px;
+  text-align: center;
+  margin: 0 auto 20px auto;
+  max-width: 600px;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+#drop-zone.dragover {
+  border-color: #00ccff;
+  background: rgba(0,204,255,0.05);
+}
+#drop-zone p { color: #888; }
+#file-input { display: none; }
+
+/* Tabs */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.tab-btn {
+  padding: 8px 16px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid #333;
+  color: #aaa;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.2s;
+}
+.tab-btn:hover { background: rgba(255,255,255,0.1); }
+.tab-btn.active {
+  background: rgba(0,204,255,0.15);
+  border-color: #00ccff;
+  color: #00ccff;
+}
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+
+/* Results */
+.results-panel {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid #222;
+  border-radius: 6px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.stat-box {
+  background: rgba(0,0,0,0.3);
+  padding: 12px;
+  border-radius: 4px;
+  border: 1px solid #333;
+}
+.stat-box .label { font-size: 12px; color: #888; margin-bottom: 4px; }
+.stat-box .value { font-size: 22px; font-weight: bold; color: #00ccff; }
+
+canvas.chart {
+  background: rgba(0,0,0,0.3);
+  border: 1px solid #333;
+  border-radius: 4px;
+  max-width: 100%;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-bottom: 16px;
+}
+th, td {
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid #333;
+  font-size: 14px;
+}
+th { color: #888; font-weight: normal; text-transform: uppercase; font-size: 11px; }
+td { color: #ddd; }
+
+.no-data {
+  color: #666;
+  font-style: italic;
+  padding: 20px;
+  text-align: center;
+}
+
+/* File list */
+.file-list {
+  margin-bottom: 16px;
+}
+.file-item {
+  display: inline-block;
+  background: rgba(0,204,255,0.1);
+  border: 1px solid #00ccff;
+  border-radius: 4px;
+  padding: 4px 10px;
+  margin: 2px 4px;
+  font-size: 13px;
+  color: #00ccff;
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Space Forager Analysis</h1>
+  <p>Upload participant JSON files to analyze behavioral data</p>
+</div>
+
+<div id="drop-zone">
+  <p>Drop JSON file(s) here or click to browse</p>
+  <input type="file" id="file-input" accept=".json" multiple>
+</div>
+
+<div id="file-list" class="file-list"></div>
+
+<div id="analysis-container" style="display:none;">
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="matching">Matching Law</button>
+    <button class="tab-btn" data-tab="delay">Delay Discounting</button>
+    <button class="tab-btn" data-tab="probability">Probability Discounting</button>
+    <button class="tab-btn" data-tab="gainloss">Gain/Loss Asymmetry</button>
+    <button class="tab-btn" data-tab="adaptive">Adaptive Results</button>
+  </div>
+
+  <div id="tab-matching" class="tab-content active"></div>
+  <div id="tab-delay" class="tab-content"></div>
+  <div id="tab-probability" class="tab-content"></div>
+  <div id="tab-gainloss" class="tab-content"></div>
+  <div id="tab-adaptive" class="tab-content"></div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // --- State ---
+  let loadedData = []; // array of parsed participant JSON objects
+
+  // --- DOM ---
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+  const fileListEl = document.getElementById('file-list');
+  const analysisContainer = document.getElementById('analysis-container');
+  const tabBtns = document.querySelectorAll('.tab-btn');
+
+  // --- File handling ---
+  dropZone.addEventListener('click', function() { fileInput.click(); });
+  dropZone.addEventListener('dragover', function(e) {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+  });
+  dropZone.addEventListener('dragleave', function() {
+    dropZone.classList.remove('dragover');
+  });
+  dropZone.addEventListener('drop', function(e) {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    handleFiles(e.dataTransfer.files);
+  });
+  fileInput.addEventListener('change', function() {
+    handleFiles(fileInput.files);
+  });
+
+  function handleFiles(files) {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (!file.name.endsWith('.json')) continue;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const data = JSON.parse(e.target.result);
+          loadedData.push(data);
+          updateFileList();
+          runAllAnalyses();
+        } catch (err) {
+          console.error('Failed to parse ' + file.name, err);
+        }
+      };
+      reader.readAsText(file);
+    }
+  }
+
+  function updateFileList() {
+    fileListEl.innerHTML = '';
+    for (const d of loadedData) {
+      const el = document.createElement('span');
+      el.className = 'file-item';
+      el.textContent = (d.prolificPid || d.participantId || 'unknown').substring(0, 12) +
+        ' (score: ' + (d.finalScore || 0) + ')';
+      fileListEl.appendChild(el);
+    }
+    analysisContainer.style.display = loadedData.length > 0 ? 'block' : 'none';
+  }
+
+  // --- Tabs ---
+  tabBtns.forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      tabBtns.forEach(function(b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      document.querySelectorAll('.tab-content').forEach(function(tc) { tc.classList.remove('active'); });
+      document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  // --- Math helpers ---
+  function linearRegression(xs, ys) {
+    const n = xs.length;
+    if (n < 2) return { slope: 0, intercept: 0, r2: 0 };
+    let sx = 0, sy = 0, sxy = 0, sx2 = 0, sy2 = 0;
+    for (let i = 0; i < n; i++) {
+      sx += xs[i]; sy += ys[i];
+      sxy += xs[i] * ys[i];
+      sx2 += xs[i] * xs[i];
+      sy2 += ys[i] * ys[i];
+    }
+    const denom = n * sx2 - sx * sx;
+    if (Math.abs(denom) < 1e-12) return { slope: 0, intercept: sy / n, r2: 0 };
+    const slope = (n * sxy - sx * sy) / denom;
+    const intercept = (sy - slope * sx) / n;
+    // R²
+    const yMean = sy / n;
+    let ssTot = 0, ssRes = 0;
+    for (let i = 0; i < n; i++) {
+      ssTot += (ys[i] - yMean) ** 2;
+      ssRes += (ys[i] - (slope * xs[i] + intercept)) ** 2;
+    }
+    const r2 = ssTot > 0 ? 1 - ssRes / ssTot : 0;
+    return { slope, intercept, r2 };
+  }
+
+  function trapezoidalAUC(xs, ys) {
+    // xs and ys should be sorted by xs ascending, normalized to [0,1] range
+    if (xs.length < 2) return 0;
+    let auc = 0;
+    for (let i = 1; i < xs.length; i++) {
+      auc += (xs[i] - xs[i - 1]) * (ys[i] + ys[i - 1]) / 2;
+    }
+    return auc;
+  }
+
+  // --- Grid search for hyperbolic fits ---
+  function generateLogSpace(min, max, n) {
+    const logMin = Math.log10(min);
+    const logMax = Math.log10(max);
+    const vals = [];
+    for (let i = 0; i < n; i++) {
+      vals.push(Math.pow(10, logMin + (logMax - logMin) * i / (n - 1)));
+    }
+    return vals;
+  }
+
+  // Hyperbolic delay discount: V = A / (1 + k*D)
+  function fitHyperbolicDelay(delays, values, amount) {
+    const kValues = generateLogSpace(1e-4, 1e2, 200);
+    let bestK = 0, bestSS = Infinity;
+    for (const k of kValues) {
+      let ss = 0;
+      for (let i = 0; i < delays.length; i++) {
+        const predicted = amount / (1 + k * delays[i]);
+        ss += (values[i] - predicted) ** 2;
+      }
+      if (ss < bestSS) { bestSS = ss; bestK = k; }
+    }
+    // R²
+    const mean = values.reduce(function(a, b) { return a + b; }, 0) / values.length;
+    let ssTot = 0;
+    for (const v of values) ssTot += (v - mean) ** 2;
+    const r2 = ssTot > 0 ? 1 - bestSS / ssTot : 0;
+    return { k: bestK, r2 };
+  }
+
+  // Hyperbolic probability discount: V = p / (p + h*(1-p))
+  // Actually: subjective value = objective value * p / (p + h*(1-p))
+  function fitHyperbolicProbability(probabilities, values, amount) {
+    const hValues = generateLogSpace(1e-4, 1e2, 200);
+    let bestH = 0, bestSS = Infinity;
+    for (const h of hValues) {
+      let ss = 0;
+      for (let i = 0; i < probabilities.length; i++) {
+        const p = probabilities[i];
+        const predicted = amount * p / (p + h * (1 - p));
+        ss += (values[i] - predicted) ** 2;
+      }
+      if (ss < bestSS) { bestSS = ss; bestH = h; }
+    }
+    const mean = values.reduce(function(a, b) { return a + b; }, 0) / values.length;
+    let ssTot = 0;
+    for (const v of values) ssTot += (v - mean) ** 2;
+    const r2 = ssTot > 0 ? 1 - bestSS / ssTot : 0;
+    return { h: bestH, r2 };
+  }
+
+  // --- Canvas chart helpers ---
+  function createCanvas(container, width, height) {
+    const c = document.createElement('canvas');
+    c.className = 'chart';
+    c.width = width;
+    c.height = height;
+    container.appendChild(c);
+    return c;
+  }
+
+  function drawScatterWithLine(canvas, xs, ys, fitFn, xLabel, yLabel, title) {
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    const pad = { top: 40, right: 30, bottom: 50, left: 60 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(0, 0, W, H);
+
+    if (xs.length === 0) {
+      ctx.fillStyle = '#666';
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('No data available', W / 2, H / 2);
+      return;
+    }
+
+    const allX = xs.slice();
+    const allY = ys.slice();
+
+    // Determine ranges
+    let xMin = Math.min.apply(null, allX), xMax = Math.max.apply(null, allX);
+    let yMin = Math.min.apply(null, allY), yMax = Math.max.apply(null, allY);
+    // Add padding to ranges
+    const xPad = (xMax - xMin) * 0.1 || 1;
+    const yPad = (yMax - yMin) * 0.1 || 1;
+    xMin -= xPad; xMax += xPad;
+    yMin -= yPad; yMax += yPad;
+
+    function toCanvasX(v) { return pad.left + (v - xMin) / (xMax - xMin) * plotW; }
+    function toCanvasY(v) { return pad.top + plotH - (v - yMin) / (yMax - yMin) * plotH; }
+
+    // Grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = pad.top + plotH * i / 4;
+      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+      const x = pad.left + plotW * i / 4;
+      ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.stroke();
+    }
+
+    // Axes labels
+    ctx.fillStyle = '#888';
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(xLabel, pad.left + plotW / 2, H - 8);
+    ctx.save();
+    ctx.translate(14, pad.top + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(yLabel, 0, 0);
+    ctx.restore();
+
+    // Tick labels
+    ctx.fillStyle = '#666';
+    ctx.font = '10px sans-serif';
+    for (let i = 0; i <= 4; i++) {
+      const xVal = xMin + (xMax - xMin) * i / 4;
+      ctx.textAlign = 'center';
+      ctx.fillText(xVal.toFixed(2), pad.left + plotW * i / 4, pad.top + plotH + 16);
+      const yVal = yMin + (yMax - yMin) * (4 - i) / 4;
+      ctx.textAlign = 'right';
+      ctx.fillText(yVal.toFixed(2), pad.left - 6, pad.top + plotH * i / 4 + 4);
+    }
+
+    // Title
+    ctx.fillStyle = '#ffcc00';
+    ctx.font = '13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, W / 2, 20);
+
+    // Fit line/curve
+    if (fitFn) {
+      ctx.strokeStyle = '#00ccff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const steps = 100;
+      for (let i = 0; i <= steps; i++) {
+        const xv = xMin + (xMax - xMin) * i / steps;
+        const yv = fitFn(xv);
+        const cx = toCanvasX(xv);
+        const cy = toCanvasY(yv);
+        if (i === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+
+    // Data points
+    ctx.fillStyle = '#ff6644';
+    for (let i = 0; i < xs.length; i++) {
+      ctx.beginPath();
+      ctx.arc(toCanvasX(xs[i]), toCanvasY(ys[i]), 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawConvergencePlot(canvas, stepHistory, title) {
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    const pad = { top: 40, right: 30, bottom: 50, left: 60 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(0, 0, W, H);
+
+    if (!stepHistory || stepHistory.length < 2) {
+      ctx.fillStyle = '#666';
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('No adaptive data available', W / 2, H / 2);
+      return;
+    }
+
+    const values = stepHistory.map(function(s) { return s.value; });
+    const n = values.length;
+    const yMin = Math.min.apply(null, values) * 0.9;
+    const yMax = Math.max.apply(null, values) * 1.1 || 1;
+
+    function toCanvasX(i) { return pad.left + i / (n - 1) * plotW; }
+    function toCanvasY(v) { return pad.top + plotH - (v - yMin) / (yMax - yMin) * plotH; }
+
+    // Grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = pad.top + plotH * i / 4;
+      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+    }
+
+    // Title
+    ctx.fillStyle = '#ffcc00';
+    ctx.font = '13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, W / 2, 20);
+
+    // Axes labels
+    ctx.fillStyle = '#888';
+    ctx.font = '11px sans-serif';
+    ctx.fillText('Step', pad.left + plotW / 2, H - 8);
+    ctx.save();
+    ctx.translate(14, pad.top + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText('Parameter Value', 0, 0);
+    ctx.restore();
+
+    // Tick labels
+    ctx.fillStyle = '#666';
+    ctx.font = '10px sans-serif';
+    for (let i = 0; i <= 4; i++) {
+      const yVal = yMin + (yMax - yMin) * (4 - i) / 4;
+      ctx.textAlign = 'right';
+      ctx.fillText(yVal.toFixed(1), pad.left - 6, pad.top + plotH * i / 4 + 4);
+    }
+    ctx.textAlign = 'center';
+    ctx.fillText('0', pad.left, pad.top + plotH + 16);
+    ctx.fillText(String(n - 1), W - pad.right, pad.top + plotH + 16);
+
+    // Line
+    ctx.strokeStyle = '#00ccff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const cx = toCanvasX(i);
+      const cy = toCanvasY(values[i]);
+      if (i === 0) ctx.moveTo(cx, cy);
+      else ctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+
+    // Points
+    ctx.fillStyle = '#ff6644';
+    for (let i = 0; i < n; i++) {
+      ctx.beginPath();
+      ctx.arc(toCanvasX(i), toCanvasY(values[i]), 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // --- Analysis functions ---
+  function getEventsForPhase(data, phaseId) {
+    return (data.events || []).filter(function(e) { return e.phase === phaseId; });
+  }
+
+  function getPhaseSummary(data, phaseId) {
+    return (data.events || []).find(function(e) {
+      return e.event === 'phase_summary' && e.phase === phaseId;
+    });
+  }
+
+  // --- Matching Law Analysis ---
+  function analyzeMatching(container) {
+    container.innerHTML = '<h2>Matching Law Analysis</h2>';
+
+    const matchingPhases = ['matching', 'matching_depletion'];
+    let hasData = false;
+
+    for (const data of loadedData) {
+      for (const phaseId of matchingPhases) {
+        const summary = getPhaseSummary(data, phaseId);
+        const events = getEventsForPhase(data, phaseId);
+        if (!summary && events.length === 0) continue;
+        hasData = true;
+
+        const panel = document.createElement('div');
+        panel.className = 'results-panel';
+        panel.innerHTML = '<h3>Participant: ' + (data.participantId || 'unknown').substring(0, 8) +
+          ' — Phase: ' + phaseId + '</h3>';
+
+        // Extract zone times and reinforcement counts
+        const zoneTimes = summary ? summary.zoneTime : { A: 0, B: 0, C: 0, D: 0 };
+        const zoneCounts = { A: 0, B: 0, C: 0, D: 0 };
+        for (const evt of events) {
+          if (evt.event === 'harvest' && evt.outcome === 'gain') {
+            zoneCounts[evt.zone] = (zoneCounts[evt.zone] || 0) + 1;
+          }
+        }
+
+        // Get schedule values from config data
+        const phaseConfig = (data.config || []).find(function(p) { return p.id === phaseId; });
+        const schedValues = {};
+        if (phaseConfig) {
+          for (const z in phaseConfig.zones) {
+            if (phaseConfig.zones[z].schedule) {
+              schedValues[z] = phaseConfig.zones[z].schedule.value;
+            }
+          }
+        }
+
+        // Compute log ratios for all pairs
+        const zones = ['A', 'B', 'C', 'D'];
+        const logBehavior = [];
+        const logReinforcement = [];
+
+        for (let i = 0; i < zones.length; i++) {
+          for (let j = i + 1; j < zones.length; j++) {
+            const zi = zones[i], zj = zones[j];
+            const bi = zoneTimes[zi] || 0.01;
+            const bj = zoneTimes[zj] || 0.01;
+            // Reinforcement rate = count / time, or use programmed rate (1/VI value)
+            let ri, rj;
+            if (zoneCounts[zi] > 0 && zoneCounts[zj] > 0) {
+              ri = zoneCounts[zi] / Math.max(1, bi);
+              rj = zoneCounts[zj] / Math.max(1, bj);
+            } else if (schedValues[zi] && schedValues[zj]) {
+              ri = 1 / schedValues[zi];
+              rj = 1 / schedValues[zj];
+            } else {
+              continue;
+            }
+            if (ri > 0 && rj > 0 && bi > 0 && bj > 0) {
+              logBehavior.push(Math.log10(bi / bj));
+              logReinforcement.push(Math.log10(ri / rj));
+            }
+          }
+        }
+
+        // Fit: log(B1/B2) = s * log(R1/R2) + log(b)
+        const fit = linearRegression(logReinforcement, logBehavior);
+
+        // Stats
+        const statGrid = document.createElement('div');
+        statGrid.className = 'stat-grid';
+        statGrid.innerHTML =
+          '<div class="stat-box"><div class="label">Sensitivity (s)</div><div class="value">' +
+            fit.slope.toFixed(3) + '</div></div>' +
+          '<div class="stat-box"><div class="label">Bias (log b)</div><div class="value">' +
+            fit.intercept.toFixed(3) + '</div></div>' +
+          '<div class="stat-box"><div class="label">R²</div><div class="value">' +
+            fit.r2.toFixed(3) + '</div></div>' +
+          '<div class="stat-box"><div class="label">Data Points</div><div class="value">' +
+            logBehavior.length + '</div></div>';
+        panel.appendChild(statGrid);
+
+        // Zone time table
+        const table = document.createElement('table');
+        table.innerHTML = '<tr><th>Zone</th><th>Time (s)</th><th>Reinforcers</th><th>Schedule</th></tr>';
+        for (const z of zones) {
+          const row = document.createElement('tr');
+          row.innerHTML = '<td>' + z + '</td><td>' + (zoneTimes[z] || 0).toFixed(1) +
+            '</td><td>' + (zoneCounts[z] || 0) +
+            '</td><td>' + (schedValues[z] ? 'VI-' + schedValues[z] : '-') + '</td>';
+          table.appendChild(row);
+        }
+        panel.appendChild(table);
+
+        // Chart
+        const chartCanvas = createCanvas(panel, 500, 350);
+        drawScatterWithLine(chartCanvas, logReinforcement, logBehavior,
+          function(x) { return fit.slope * x + fit.intercept; },
+          'log(R₁/R₂)', 'log(B₁/B₂)', 'Generalized Matching Law');
+
+        container.appendChild(panel);
+      }
+    }
+
+    if (!hasData) {
+      container.innerHTML += '<div class="no-data">No matching law phase data found. ' +
+        'Ensure game includes "matching" or "matching_depletion" phases.</div>';
+    }
+  }
+
+  // --- Delay Discounting Analysis ---
+  function analyzeDelay(container) {
+    container.innerHTML = '<h2>Delay Discounting Analysis</h2>';
+
+    let hasData = false;
+
+    for (const data of loadedData) {
+      // Check for delay phase data
+      const events = getEventsForPhase(data, 'delay');
+      const summary = getPhaseSummary(data, 'delay');
+      const adaptiveSummary = getPhaseSummary(data, 'adaptive_delay');
+
+      if (events.length === 0 && !adaptiveSummary) continue;
+      hasData = true;
+
+      const panel = document.createElement('div');
+      panel.className = 'results-panel';
+      panel.innerHTML = '<h3>Participant: ' + (data.participantId || 'unknown').substring(0, 8) + '</h3>';
+
+      // Extract delays and subjective values from zone allocations
+      const phaseConfig = (data.config || []).find(function(p) { return p.id === 'delay'; });
+      if (phaseConfig && summary) {
+        const delays = [];
+        const subjValues = [];
+        const zoneTimes = summary.zoneTime || {};
+        const totalTime = Object.values(zoneTimes).reduce(function(a, b) { return a + b; }, 0) || 1;
+
+        // Use time allocation as proxy for subjective value
+        const zones = Object.keys(phaseConfig.zones);
+        let maxReward = 0;
+        for (const z of zones) {
+          maxReward = Math.max(maxReward, Math.abs(phaseConfig.zones[z].reward));
+        }
+
+        for (const z of zones) {
+          const zp = phaseConfig.zones[z];
+          delays.push(zp.delay);
+          // Subjective value approximated by time allocation proportion * reward
+          const proportion = (zoneTimes[z] || 0) / totalTime;
+          subjValues.push(proportion * maxReward);
+        }
+
+        // Sort by delay
+        const pairs = delays.map(function(d, i) { return { delay: d, value: subjValues[i] }; });
+        pairs.sort(function(a, b) { return a.delay - b.delay; });
+        const sortedDelays = pairs.map(function(p) { return p.delay; });
+        const sortedValues = pairs.map(function(p) { return p.value; });
+
+        // Fit hyperbolic
+        const fit = fitHyperbolicDelay(sortedDelays, sortedValues, maxReward);
+
+        // AUC (normalize delays to [0,1])
+        const maxDelay = Math.max.apply(null, sortedDelays) || 1;
+        const normDelays = sortedDelays.map(function(d) { return d / maxDelay; });
+        const normValues = sortedValues.map(function(v) { return v / maxReward; });
+        const auc = trapezoidalAUC(normDelays, normValues);
+
+        // Stats
+        const statGrid = document.createElement('div');
+        statGrid.className = 'stat-grid';
+        statGrid.innerHTML =
+          '<div class="stat-box"><div class="label">k (discount rate)</div><div class="value">' +
+            fit.k.toFixed(4) + '</div></div>' +
+          '<div class="stat-box"><div class="label">AUC</div><div class="value">' +
+            auc.toFixed(3) + '</div></div>' +
+          '<div class="stat-box"><div class="label">R²</div><div class="value">' +
+            fit.r2.toFixed(3) + '</div></div>';
+        panel.appendChild(statGrid);
+
+        // Chart
+        const chartCanvas = createCanvas(panel, 500, 350);
+        drawScatterWithLine(chartCanvas, sortedDelays, sortedValues,
+          function(d) { return maxReward / (1 + fit.k * d); },
+          'Delay (s)', 'Subjective Value', 'Delay Discount Function');
+      }
+
+      // Adaptive delay results
+      if (adaptiveSummary && adaptiveSummary.adaptiveResult) {
+        const ar = adaptiveSummary.adaptiveResult;
+        const statGrid2 = document.createElement('div');
+        statGrid2.className = 'stat-grid';
+        statGrid2.innerHTML = '<h3>Adaptive Delay Titration</h3>' +
+          '<div class="stat-box"><div class="label">Indifference Point</div><div class="value">' +
+            ar.finalValue.toFixed(2) + '</div></div>' +
+          '<div class="stat-box"><div class="label">Reversals</div><div class="value">' +
+            ar.reversals + '</div></div>' +
+          '<div class="stat-box"><div class="label">Steps</div><div class="value">' +
+            ar.stepHistory.length + '</div></div>';
+        panel.appendChild(statGrid2);
+      }
+
+      container.appendChild(panel);
+    }
+
+    if (!hasData) {
+      container.innerHTML += '<div class="no-data">No delay discounting data found.</div>';
+    }
+  }
+
+  // --- Probability Discounting Analysis ---
+  function analyzeProbability(container) {
+    container.innerHTML = '<h2>Probability Discounting Analysis</h2>';
+
+    let hasData = false;
+
+    for (const data of loadedData) {
+      const events = getEventsForPhase(data, 'probability');
+      const summary = getPhaseSummary(data, 'probability');
+      const adaptiveSummary = getPhaseSummary(data, 'adaptive_probability');
+
+      if (events.length === 0 && !adaptiveSummary) continue;
+      hasData = true;
+
+      const panel = document.createElement('div');
+      panel.className = 'results-panel';
+      panel.innerHTML = '<h3>Participant: ' + (data.participantId || 'unknown').substring(0, 8) + '</h3>';
+
+      const phaseConfig = (data.config || []).find(function(p) { return p.id === 'probability'; });
+      if (phaseConfig && summary) {
+        const probs = [];
+        const subjValues = [];
+        const zoneTimes = summary.zoneTime || {};
+        const totalTime = Object.values(zoneTimes).reduce(function(a, b) { return a + b; }, 0) || 1;
+
+        const zones = Object.keys(phaseConfig.zones);
+        let maxReward = 0;
+        for (const z of zones) {
+          maxReward = Math.max(maxReward, Math.abs(phaseConfig.zones[z].reward));
+        }
+
+        for (const z of zones) {
+          const zp = phaseConfig.zones[z];
+          probs.push(zp.probability);
+          const proportion = (zoneTimes[z] || 0) / totalTime;
+          subjValues.push(proportion * maxReward);
+        }
+
+        // Sort by probability
+        const pairs = probs.map(function(p, i) { return { prob: p, value: subjValues[i] }; });
+        pairs.sort(function(a, b) { return a.prob - b.prob; });
+        const sortedProbs = pairs.map(function(p) { return p.prob; });
+        const sortedValues = pairs.map(function(p) { return p.value; });
+
+        // Fit hyperbolic probability model
+        const fit = fitHyperbolicProbability(sortedProbs, sortedValues, maxReward);
+
+        // AUC (probability already in [0,1])
+        const normValues = sortedValues.map(function(v) { return v / maxReward; });
+        const auc = trapezoidalAUC(sortedProbs, normValues);
+
+        const statGrid = document.createElement('div');
+        statGrid.className = 'stat-grid';
+        statGrid.innerHTML =
+          '<div class="stat-box"><div class="label">h (discount rate)</div><div class="value">' +
+            fit.h.toFixed(4) + '</div></div>' +
+          '<div class="stat-box"><div class="label">AUC</div><div class="value">' +
+            auc.toFixed(3) + '</div></div>' +
+          '<div class="stat-box"><div class="label">R²</div><div class="value">' +
+            fit.r2.toFixed(3) + '</div></div>';
+        panel.appendChild(statGrid);
+
+        const chartCanvas = createCanvas(panel, 500, 350);
+        drawScatterWithLine(chartCanvas, sortedProbs, sortedValues,
+          function(p) {
+            return maxReward * p / (p + fit.h * (1 - p));
+          },
+          'Probability', 'Subjective Value', 'Probability Discount Function');
+      }
+
+      // Adaptive probability results
+      if (adaptiveSummary && adaptiveSummary.adaptiveResult) {
+        const ar = adaptiveSummary.adaptiveResult;
+        const statGrid2 = document.createElement('div');
+        statGrid2.className = 'stat-grid';
+        statGrid2.innerHTML = '<h3>Adaptive Probability Titration</h3>' +
+          '<div class="stat-box"><div class="label">Indifference Point</div><div class="value">' +
+            ar.finalValue.toFixed(2) + '</div></div>' +
+          '<div class="stat-box"><div class="label">Reversals</div><div class="value">' +
+            ar.reversals + '</div></div>' +
+          '<div class="stat-box"><div class="label">Steps</div><div class="value">' +
+            ar.stepHistory.length + '</div></div>';
+        panel.appendChild(statGrid2);
+      }
+
+      container.appendChild(panel);
+    }
+
+    if (!hasData) {
+      container.innerHTML += '<div class="no-data">No probability discounting data found.</div>';
+    }
+  }
+
+  // --- Gain/Loss Asymmetry Analysis ---
+  function analyzeGainLoss(container) {
+    container.innerHTML = '<h2>Gain/Loss Asymmetry Analysis</h2>';
+
+    let hasData = false;
+
+    for (const data of loadedData) {
+      const baselineSummary = getPhaseSummary(data, 'baseline');
+      const lossSummary = getPhaseSummary(data, 'loss');
+
+      if (!baselineSummary && !lossSummary) continue;
+      hasData = true;
+
+      const panel = document.createElement('div');
+      panel.className = 'results-panel';
+      panel.innerHTML = '<h3>Participant: ' + (data.participantId || 'unknown').substring(0, 8) + '</h3>';
+
+      const zones = ['A', 'B', 'C', 'D'];
+
+      // Build comparison table
+      const table = document.createElement('table');
+      table.innerHTML = '<tr><th>Zone</th><th>Baseline Time (s)</th><th>Loss Time (s)</th><th>Ratio (Loss/Baseline)</th></tr>';
+
+      let totalBaseline = 0, totalLoss = 0;
+      const baselineTimes = baselineSummary ? baselineSummary.zoneTime : {};
+      const lossTimes = lossSummary ? lossSummary.zoneTime : {};
+
+      for (const z of zones) {
+        const bt = baselineTimes[z] || 0;
+        const lt = lossTimes[z] || 0;
+        totalBaseline += bt;
+        totalLoss += lt;
+        const ratio = bt > 0 ? (lt / bt).toFixed(2) : '-';
+        const row = document.createElement('tr');
+        row.innerHTML = '<td>' + z + '</td><td>' + bt.toFixed(1) + '</td><td>' +
+          lt.toFixed(1) + '</td><td>' + ratio + '</td>';
+        table.appendChild(row);
+      }
+      panel.appendChild(table);
+
+      // Estimate loss aversion lambda
+      // Lambda = sensitivity to losses / sensitivity to gains
+      // Approximate from relative time allocation changes
+      const baselineConfig = (data.config || []).find(function(p) { return p.id === 'baseline'; });
+      const lossConfig = (data.config || []).find(function(p) { return p.id === 'loss'; });
+
+      if (baselineConfig && lossConfig && totalBaseline > 0 && totalLoss > 0) {
+        // Compare how time allocations shift relative to expected values
+        let gainWeightedTime = 0, lossWeightedTime = 0;
+        for (const z of zones) {
+          const baseReward = Math.abs(baselineConfig.zones[z].reward);
+          const lossReward = Math.abs(lossConfig.zones[z].reward);
+          const bt = (baselineTimes[z] || 0) / totalBaseline;
+          const lt = (lossTimes[z] || 0) / totalLoss;
+          if (baseReward > 0) gainWeightedTime += bt * baseReward;
+          if (lossReward > 0) lossWeightedTime += lt * lossReward;
+        }
+        const lambda = lossWeightedTime > 0 ? (lossWeightedTime / gainWeightedTime) : 1;
+
+        const statGrid = document.createElement('div');
+        statGrid.className = 'stat-grid';
+        statGrid.innerHTML =
+          '<div class="stat-box"><div class="label">Lambda (loss aversion)</div><div class="value">' +
+            lambda.toFixed(3) + '</div></div>' +
+          '<div class="stat-box"><div class="label">Total Baseline Time</div><div class="value">' +
+            totalBaseline.toFixed(1) + 's</div></div>' +
+          '<div class="stat-box"><div class="label">Total Loss Time</div><div class="value">' +
+            totalLoss.toFixed(1) + 's</div></div>';
+        panel.appendChild(statGrid);
+      }
+
+      container.appendChild(panel);
+    }
+
+    if (!hasData) {
+      container.innerHTML += '<div class="no-data">No gain/loss phase data found. ' +
+        'Ensure game includes "baseline" and "loss" phases.</div>';
+    }
+  }
+
+  // --- Adaptive Results Analysis ---
+  function analyzeAdaptive(container) {
+    container.innerHTML = '<h2>Adaptive Procedure Results</h2>';
+
+    const adaptivePhases = ['adaptive_delay', 'adaptive_probability'];
+    let hasData = false;
+
+    for (const data of loadedData) {
+      for (const phaseId of adaptivePhases) {
+        const summary = getPhaseSummary(data, phaseId);
+        if (!summary || !summary.adaptiveResult) continue;
+        hasData = true;
+
+        const ar = summary.adaptiveResult;
+        const panel = document.createElement('div');
+        panel.className = 'results-panel';
+        panel.innerHTML = '<h3>Participant: ' + (data.participantId || 'unknown').substring(0, 8) +
+          ' — Phase: ' + phaseId + '</h3>';
+
+        const statGrid = document.createElement('div');
+        statGrid.className = 'stat-grid';
+        statGrid.innerHTML =
+          '<div class="stat-box"><div class="label">Final Indifference Point</div><div class="value">' +
+            ar.finalValue.toFixed(2) + '</div></div>' +
+          '<div class="stat-box"><div class="label">Reversals</div><div class="value">' +
+            ar.reversals + '</div></div>' +
+          '<div class="stat-box"><div class="label">Total Steps</div><div class="value">' +
+            ar.stepHistory.length + '</div></div>';
+        panel.appendChild(statGrid);
+
+        // Step history table
+        if (ar.stepHistory.length > 0) {
+          const table = document.createElement('table');
+          table.innerHTML = '<tr><th>Step</th><th>Value</th><th>Ref Choices</th><th>Adj Choices</th></tr>';
+          for (let i = 0; i < ar.stepHistory.length; i++) {
+            const s = ar.stepHistory[i];
+            const row = document.createElement('tr');
+            row.innerHTML = '<td>' + i + '</td><td>' + s.value.toFixed(2) + '</td><td>' +
+              (s.referenceCount || 0) + '</td><td>' + (s.adjustableCount || 0) + '</td>';
+            table.appendChild(row);
+          }
+          panel.appendChild(table);
+        }
+
+        // Convergence plot
+        const chartCanvas = createCanvas(panel, 500, 300);
+        drawConvergencePlot(chartCanvas, ar.stepHistory,
+          phaseId === 'adaptive_delay' ? 'Delay Titration Convergence' : 'Probability Titration Convergence');
+
+        container.appendChild(panel);
+      }
+    }
+
+    if (!hasData) {
+      container.innerHTML += '<div class="no-data">No adaptive procedure data found. ' +
+        'Ensure game includes "adaptive_delay" or "adaptive_probability" phases.</div>';
+    }
+  }
+
+  // --- Run all analyses ---
+  function runAllAnalyses() {
+    analyzeMatching(document.getElementById('tab-matching'));
+    analyzeDelay(document.getElementById('tab-delay'));
+    analyzeProbability(document.getElementById('tab-probability'));
+    analyzeGainLoss(document.getElementById('tab-gainloss'));
+    analyzeAdaptive(document.getElementById('tab-adaptive'));
+  }
+
+})();
+</script>
+</body>
+</html>
